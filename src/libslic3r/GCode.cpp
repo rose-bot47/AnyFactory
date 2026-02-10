@@ -91,6 +91,143 @@ static const float g_purge_volume_one_time = 135.f;
 static const int g_max_flush_count = 4;
 static const size_t g_max_label_object = 64;
 
+// ==================== AnyFactory Ejection G-code Generation ====================
+// Generates automated print ejection sequences for manufacturing mode
+
+static std::string generate_anyfactory_ejection_gcode(const Print& print, double max_layer_z)
+{
+    std::string gcode;
+
+    // Check if AnyFactory manufacturing mode is enabled
+    if (!print.config().anyfactory_enabled.value)
+        return gcode;
+
+    AnyFactoryEjectionMode ejection_mode = print.config().anyfactory_ejection_mode.value;
+    if (ejection_mode == afemNone)
+        return gcode;
+
+    // Get bed dimensions from printable area
+    BoundingBoxf bbox_bed(print.config().printable_area.values);
+    double bed_min_x = bbox_bed.min.x();
+    double bed_max_x = bbox_bed.max.x();
+    double bed_min_y = bbox_bed.min.y();
+    double bed_max_y = bbox_bed.max.y();
+    double bed_center_x = (bed_min_x + bed_max_x) / 2.0;
+    double bed_center_y = (bed_min_y + bed_max_y) / 2.0;
+
+    gcode += "\n; ==================== AnyFactory Ejection Sequence ====================\n";
+
+    if (ejection_mode == afemTall) {
+        // Tall Mode: Gantry push ejection
+        gcode += "; AnyFactory Tall Mode - Gantry Push Ejection\n";
+
+        AnyFactoryPushDirection push_dir = print.config().anyfactory_tall_push_direction.value;
+        double push_speed = print.config().anyfactory_tall_push_speed.value;
+        double safe_z = print.config().anyfactory_tall_safe_z.value;
+        bool cool_nozzle = print.config().anyfactory_tall_cool_nozzle.value;
+        int sweep_count = print.config().anyfactory_tall_sweep_count.value;
+
+        // Convert push speed from mm/s to mm/min for G-code
+        double push_speed_mmmin = push_speed * 60.0;
+
+        // Cool nozzle if requested
+        if (cool_nozzle) {
+            gcode += "M104 S0 ; Cool nozzle before push\n";
+            gcode += "G4 P5000 ; Wait 5 seconds for nozzle to cool\n";
+        }
+
+        // Calculate push positions based on direction
+        // The gantry will position behind the print area and push toward the edge
+        double start_x, start_y, end_x, end_y;
+        double edge_margin = 5.0; // mm beyond bed edge for push target
+
+        switch (push_dir) {
+            case afpdFront: // Push from back to front (Y decreasing)
+                start_x = bed_center_x;
+                start_y = bed_max_y - 10.0; // Start near back
+                end_x = bed_center_x;
+                end_y = bed_min_y - edge_margin; // Push past front edge
+                break;
+            case afpdBack: // Push from front to back (Y increasing)
+                start_x = bed_center_x;
+                start_y = bed_min_y + 10.0; // Start near front
+                end_x = bed_center_x;
+                end_y = bed_max_y + edge_margin; // Push past back edge
+                break;
+            case afpdLeft: // Push from right to left (X decreasing)
+                start_x = bed_max_x - 10.0; // Start near right
+                start_y = bed_center_y;
+                end_x = bed_min_x - edge_margin; // Push past left edge
+                end_y = bed_center_y;
+                break;
+            case afpdRight: // Push from left to right (X increasing)
+            default:
+                start_x = bed_min_x + 10.0; // Start near left
+                start_y = bed_center_y;
+                end_x = bed_max_x + edge_margin; // Push past right edge
+                end_y = bed_center_y;
+                break;
+        }
+
+        // Perform multiple sweeps at different Z heights for reliable ejection
+        // Start from top of print and work down to safe_z
+        double z_step = (max_layer_z > safe_z) ? (max_layer_z - safe_z) / std::max(1, sweep_count - 1) : 0;
+
+        for (int sweep = 0; sweep < sweep_count; sweep++) {
+            double current_z = (sweep_count > 1) ?
+                max_layer_z - (z_step * sweep) : safe_z;
+            if (current_z < safe_z) current_z = safe_z;
+
+            gcode += Slic3r::format("; Sweep %d at Z=%.2f\n", sweep + 1, current_z);
+
+            // Move to safe Z height first
+            gcode += Slic3r::format("G0 Z%.3f F3000 ; Move to sweep height\n", current_z);
+
+            // Position at start of sweep (behind the print)
+            gcode += Slic3r::format("G0 X%.3f Y%.3f F6000 ; Position for sweep\n", start_x, start_y);
+
+            // Execute push sweep
+            gcode += Slic3r::format("G1 X%.3f Y%.3f F%.0f ; Push sweep\n", end_x, end_y, push_speed_mmmin);
+        }
+
+        // Final cleanup - move to safe position and home
+        gcode += "G0 Z50 F3000 ; Raise to safe height\n";
+        gcode += "G28 X Y ; Home X and Y axes\n";
+
+    } else if (ejection_mode == afemFlat) {
+        // Flat Mode: Bed swap system trigger
+        gcode += "; AnyFactory Flat Mode - Bed Swap System\n";
+
+        AnyFactoryFlatSystem flat_system = print.config().anyfactory_flat_system.value;
+        std::string trigger_gcode = print.config().anyfactory_flat_trigger_gcode.value;
+
+        gcode += Slic3r::format("; Bed Swap System: %s\n",
+            flat_system == affsHictop ? "HICTOP" :
+            flat_system == affsSwapmod ? "SwapMod" :
+            flat_system == affsPrintflow3d ? "PrintFlow3D" : "Custom");
+
+        // Clear print height first
+        gcode += "G0 Z50 F3000 ; Clear print height\n";
+
+        // Execute user-defined trigger G-code
+        if (!trigger_gcode.empty()) {
+            gcode += "; Begin plate swap trigger sequence\n";
+            gcode += trigger_gcode;
+            // Ensure trigger gcode ends with newline
+            if (!trigger_gcode.empty() && trigger_gcode.back() != '\n')
+                gcode += "\n";
+            gcode += "; End plate swap trigger sequence\n";
+        }
+
+        // Home for next print
+        gcode += "G28 ; Home all axes for next print\n";
+    }
+
+    gcode += "; ==================== End AnyFactory Ejection ====================\n\n";
+
+    return gcode;
+}
+
 Vec2d travel_point_1;
 Vec2d travel_point_2;
 Vec2d travel_point_3;
@@ -3220,6 +3357,16 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
         }
         file.writeln(this->placeholder_parser_process("machine_end_gcode", print.config().machine_end_gcode, m_writer.filament()->id(), &config));
     }
+
+    // AnyFactory: Inject automated ejection sequence if enabled
+    // This runs after machine_end_gcode to ensure proper print completion before ejection
+    {
+        std::string anyfactory_gcode = generate_anyfactory_ejection_gcode(print, m_max_layer_z);
+        if (!anyfactory_gcode.empty()) {
+            file.write(anyfactory_gcode);
+        }
+    }
+
     file.write(m_writer.update_progress(m_layer_count, m_layer_count, true)); // 100%
     file.write(m_writer.postamble());
 

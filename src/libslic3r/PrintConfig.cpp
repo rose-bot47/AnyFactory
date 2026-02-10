@@ -537,6 +537,30 @@ static const t_config_enum_values s_keys_map_FilamentMapMode = {
 };
 CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(FilamentMapMode)
 
+// AnyFactory Manufacturing Mode Enums
+static const t_config_enum_values s_keys_map_AnyFactoryEjectionMode = {
+    { "none", afemNone },
+    { "tall", afemTall },
+    { "flat", afemFlat }
+};
+CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(AnyFactoryEjectionMode)
+
+static const t_config_enum_values s_keys_map_AnyFactoryPushDirection = {
+    { "front", afpdFront },
+    { "back", afpdBack },
+    { "left", afpdLeft },
+    { "right", afpdRight }
+};
+CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(AnyFactoryPushDirection)
+
+static const t_config_enum_values s_keys_map_AnyFactoryFlatSystem = {
+    { "hictop", affsHictop },
+    { "swapmod", affsSwapmod },
+    { "printflow3d", affsPrintflow3d },
+    { "custom", affsCustom }
+};
+CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(AnyFactoryFlatSystem)
+
 
 //BBS
 std::string get_extruder_variant_string(ExtruderType extruder_type, NozzleVolumeType nozzle_volume_type)
@@ -6689,6 +6713,148 @@ void PrintConfigDef::init_fff_params()
                      "Otherwise, the rectilinear pattern will be used by default.");
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionBool(true));
+
+    // ==================== AnyFactory Manufacturing Settings ====================
+
+    // General Manufacturing Settings
+    def = this->add("anyfactory_enabled", coBool);
+    def->label = L("Enable Manufacturing Mode");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Enable AnyFactory manufacturing mode for automated queue-based 3D printing. "
+                     "When enabled, prints will automatically eject and the next job in the queue will start.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("anyfactory_ejection_mode", coEnum);
+    def->label = L("Ejection Mode");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Select the method for ejecting completed prints:\n"
+                     "- None: No automatic ejection\n"
+                     "- Tall: Gantry push ejection for tall parts (uses print head to push part off bed)\n"
+                     "- Flat: Bed swap system for flat parts (swaps build plate for continuous printing)");
+    def->enum_keys_map = &ConfigOptionEnum<AnyFactoryEjectionMode>::get_enum_values();
+    def->enum_values.push_back("none");
+    def->enum_values.push_back("tall");
+    def->enum_values.push_back("flat");
+    def->enum_labels.push_back(L("None"));
+    def->enum_labels.push_back(L("Tall (Gantry Push)"));
+    def->enum_labels.push_back(L("Flat (Bed Swap)"));
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionEnum<AnyFactoryEjectionMode>(afemNone));
+
+    // Tall Mode (Gantry Push) Settings
+    def = this->add("anyfactory_tall_push_direction", coEnum);
+    def->label = L("Push Direction");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Direction to push the completed print off the bed using the gantry. "
+                     "Choose based on your printer setup and collection bin location.");
+    def->enum_keys_map = &ConfigOptionEnum<AnyFactoryPushDirection>::get_enum_values();
+    def->enum_values.push_back("front");
+    def->enum_values.push_back("back");
+    def->enum_values.push_back("left");
+    def->enum_values.push_back("right");
+    def->enum_labels.push_back(L("Front"));
+    def->enum_labels.push_back(L("Back"));
+    def->enum_labels.push_back(L("Left"));
+    def->enum_labels.push_back(L("Right"));
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionEnum<AnyFactoryPushDirection>(afpdFront));
+
+    def = this->add("anyfactory_tall_push_speed", coFloat);
+    def->label = L("Push Speed");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Speed at which the gantry moves when pushing the print off the bed. "
+                     "Lower speeds are gentler but take longer.");
+    def->sidetext = L("mm/s");
+    def->min = 10;
+    def->max = 300;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(100));
+
+    def = this->add("anyfactory_tall_safe_z", coFloat);
+    def->label = L("Safe Z Height");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Z height at which the gantry performs the push operation. "
+                     "Should be low enough to contact the print but high enough to clear any bed clips or obstacles.");
+    def->sidetext = L("mm");
+    def->min = 1;
+    def->max = 100;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(30));
+
+    def = this->add("anyfactory_tall_cool_nozzle", coBool);
+    def->label = L("Cool Nozzle Before Push");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Cool down the nozzle before pushing the print to prevent leaving marks or melting the print surface. "
+                     "Recommended for most materials.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(true));
+
+    def = this->add("anyfactory_tall_sweep_count", coInt);
+    def->label = L("Sweep Count");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Number of push sweeps at different Z heights to ensure complete print ejection. "
+                     "Multiple sweeps help dislodge stubborn prints.");
+    def->min = 1;
+    def->max = 10;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionInt(3));
+
+    // Flat Mode (Bed Swap) Settings
+    def = this->add("anyfactory_flat_system", coEnum);
+    def->label = L("Bed Swap System");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Select the bed swap system installed on your printer:\n"
+                     "- HICTOP: HICTOP DIY conveyor belt system ($19.99)\n"
+                     "- SwapMod: SwapMod automated plate changer\n"
+                     "- PrintFlow3D: PrintFlow3D industrial system\n"
+                     "- Custom: Custom system with user-defined G-code");
+    def->enum_keys_map = &ConfigOptionEnum<AnyFactoryFlatSystem>::get_enum_values();
+    def->enum_values.push_back("hictop");
+    def->enum_values.push_back("swapmod");
+    def->enum_values.push_back("printflow3d");
+    def->enum_values.push_back("custom");
+    def->enum_labels.push_back(L("HICTOP DIY"));
+    def->enum_labels.push_back(L("SwapMod"));
+    def->enum_labels.push_back(L("PrintFlow3D"));
+    def->enum_labels.push_back(L("Custom"));
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionEnum<AnyFactoryFlatSystem>(affsHictop));
+
+    def = this->add("anyfactory_flat_plate_count", coInt);
+    def->label = L("Plate Count");
+    def->category = L("Manufacturing");
+    def->tooltip = L("Number of build plates available in the bed swap system. "
+                     "The system will cycle through plates and pause when all plates have been used.");
+    def->min = 1;
+    def->max = 100;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionInt(10));
+
+    def = this->add("anyfactory_flat_trigger_gcode", coString);
+    def->label = L("Plate Swap G-code");
+    def->category = L("Manufacturing");
+    def->tooltip = L("G-code sequence to trigger the bed swap mechanism. "
+                     "This is executed after each print completes to advance to the next build plate. "
+                     "Default is configured for HICTOP DIY system.");
+    def->multiline = true;
+    def->full_width = true;
+    def->height = 10;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionString(
+        "; HICTOP DIY Bed Swap Trigger Sequence\n"
+        "G28 X Y ; Home X and Y\n"
+        "G1 Z50 F3000 ; Raise Z to safe height\n"
+        "M400 ; Wait for moves to finish\n"
+        "M106 S0 ; Turn off part cooling fan\n"
+        "M104 S0 ; Turn off hotend\n"
+        "M140 S0 ; Turn off bed\n"
+        "G4 P30000 ; Wait 30 seconds for bed to cool\n"
+        "M42 P2 S255 ; Trigger belt motor relay\n"
+        "G4 P5000 ; Run belt for 5 seconds\n"
+        "M42 P2 S0 ; Stop belt motor\n"
+        "G4 P1000 ; Wait for belt to stop\n"
+    ));
 }
 
 void PrintConfigDef::init_extruder_option_keys()

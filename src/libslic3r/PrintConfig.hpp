@@ -395,6 +395,27 @@ enum FilamentMapMode {
     fmmDefault
 };
 
+// AnyFactory Manufacturing Mode Enums
+enum AnyFactoryEjectionMode {
+    afemNone = 0,
+    afemTall,
+    afemFlat
+};
+
+enum AnyFactoryPushDirection {
+    afpdFront = 0,
+    afpdBack,
+    afpdLeft,
+    afpdRight
+};
+
+enum AnyFactoryFlatSystem {
+    affsHictop = 0,
+    affsSwapmod,
+    affsPrintflow3d,
+    affsCustom
+};
+
 extern std::string get_extruder_variant_string(ExtruderType extruder_type, NozzleVolumeType nozzle_volume_type);
 
 std::string get_nozzle_volume_type_string(NozzleVolumeType nozzle_volume_type);
@@ -1561,6 +1582,17 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionPoint,               bed_mesh_probe_distance))
     ((ConfigOptionFloat,               adaptive_bed_mesh_margin))
 
+    // AnyFactory Manufacturing Settings
+    ((ConfigOptionBool,                                anyfactory_enabled))
+    ((ConfigOptionEnum<AnyFactoryEjectionMode>,        anyfactory_ejection_mode))
+    ((ConfigOptionEnum<AnyFactoryPushDirection>,       anyfactory_tall_push_direction))
+    ((ConfigOptionFloat,                               anyfactory_tall_push_speed))
+    ((ConfigOptionFloat,                               anyfactory_tall_safe_z))
+    ((ConfigOptionBool,                                anyfactory_tall_cool_nozzle))
+    ((ConfigOptionInt,                                 anyfactory_tall_sweep_count))
+    ((ConfigOptionEnum<AnyFactoryFlatSystem>,          anyfactory_flat_system))
+    ((ConfigOptionInt,                                 anyfactory_flat_plate_count))
+    ((ConfigOptionString,                              anyfactory_flat_trigger_gcode))
 
 )
 

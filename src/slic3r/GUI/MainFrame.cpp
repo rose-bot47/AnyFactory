@@ -25,6 +25,7 @@
 #include "libslic3r/PresetBundle.hpp"
 
 #include "Tab.hpp"
+#include "TabManufacturing.hpp"
 #include "ProgressStatusBar.hpp"
 #include "3DScene.hpp"
 #include "ParamsDialog.hpp"
@@ -1364,6 +1365,9 @@ void MainFrame::create_preset_tabs()
     //add_created_tab(new TabSLAPrint(m_param_panel));
     //add_created_tab(new TabSLAMaterial(m_param_panel));
     add_created_tab(new TabPrinter(m_param_dialog->panel()), "printer");
+
+    // AnyFactory Manufacturing Tab
+    add_created_tab(new TabManufacturing(m_param_dialog->panel()), "cog");
 
     m_param_panel->rebuild_panels();
     m_param_dialog->panel()->rebuild_panels();
